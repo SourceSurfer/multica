@@ -65,3 +65,7 @@ Run from repo root (`make up`/`make down` manage worktree environments via `.env
 ## Public Repository Writing
 
 This repository is public and history on `main` is permanent. Write PR titles/descriptions, commit messages, code comments (English only), tests, fixtures, docs, and screenshots strictly from what a reader can verify from the code and published product. Reference internal tracking issues by key (`MUL-xxx`) only; never include unpublished business details (pricing, plan limits, costs, vendor terms, customers, roadmap), production data, private repo internals, internal hosts/paths, or exploit steps for unpatched vulnerabilities (use [SECURITY.md](SECURITY.md)). Keep changes scoped without speculative complexity or unrequested internal compatibility shims; follow `.github/PULL_REQUEST_TEMPLATE.md` and attach screenshots/recordings for UI changes.
+
+## Fork
+
+This checkout is the SourceSurfer/multica fork. Before syncing from upstream or changing fork customizations, read [FORK.md](FORK.md) and keep everything it lists working.
