@@ -11,6 +11,13 @@
     DAEMON-AFTER: running|not running
   If update.ps1 failed and the daemon is not running afterwards, the runner starts the
   daemon once with the installed CLI (it never kills anything) and logs the outcome.
+
+  Go environment: a scheduled task gets the user's environment from the registry, which
+  carries Go settings for other projects (GOSUMDB=off, GOPATH on another disk, ...).
+  With GOSUMDB=off Go refuses to switch to the toolchain that server/go.mod asks for, so the
+  CLI build fails. The runner clears those variables for this process only (the registry is
+  not touched) and builds with Go defaults, as the daemon and agent tasks do.
+  -Mode dryrun also checks the CLI build: `go build` into a temp folder, then deletes it.
 #>
 param(
   [Parameter(Mandatory)] [ValidateSet('update', 'rebuild', 'dryrun')] [string]$Mode,
@@ -43,10 +50,36 @@ if ($DelaySeconds -gt 0) {
   Start-Sleep -Seconds $DelaySeconds
 }
 
+# Go defaults for this process and its children (see .DESCRIPTION). Registry values stay as they are.
+$goVars = 'GOSUMDB', 'GONOSUMDB', 'GONOSUMCHECK', 'GOPRIVATE', 'GOINSECURE', 'GOPROXY', 'GOFLAGS',
+  'GOPATH', 'GOMODCACHE', 'GOCACHE', 'GOTOOLCHAIN', 'GOENV'
+foreach ($v in $goVars) {
+  $val = [Environment]::GetEnvironmentVariable($v, 'Process')
+  if ($null -ne $val) {
+    Write-Log "GO-ENV: clearing $v (was '$val') for this run"
+    [Environment]::SetEnvironmentVariable($v, $null, 'Process')
+  }
+}
+$server = Join-Path $repo 'server'
+Push-Location $server
+Write-Log ('GO-ENV: ' + ((go env GOSUMDB GOPATH GOTOOLCHAIN 2>&1 | ForEach-Object { "$_" }) -join ' | '))
+$goVersion = (go version 2>&1 | ForEach-Object { "$_" }) -join ' '
+Pop-Location
+Write-Log "GO-VERSION (server/): $goVersion"
+
 $code = 0
 if ($Mode -eq 'dryrun') {
-  # Checks the launch path only: no build, no daemon stop.
+  # Checks the launch path and the CLI build: update.ps1 is not started, the daemon is not touched.
   Write-Log 'DRYRUN: update.ps1 is not started'
+  $tmp = Join-Path ([IO.Path]::GetTempPath()) ("multica-dryrun-{0}" -f $PID)
+  New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+  Push-Location $server
+  go build -o (Join-Path $tmp 'multica.exe') ./cmd/multica 2>&1 | ForEach-Object { Write-Log "$_" }
+  $goExit = $LASTEXITCODE
+  Pop-Location
+  Remove-Item -Recurse -Force -LiteralPath $tmp -ErrorAction SilentlyContinue
+  Write-Log "DRYRUN: CLI build exit=$goExit (into a temp folder, deleted)"
+  if ($goExit -ne 0) { $code = 1 }
   (Get-DaemonStatus) -split "`n" | ForEach-Object { Write-Log $_ }
 } else {
   $pwsh = (Get-Process -Id $PID).Path
