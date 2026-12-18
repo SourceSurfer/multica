@@ -17,6 +17,7 @@
 - После обновления проходим чеклист в конце файла. Пуш в origin (`git push origin main`) — только после того, как чеклист пройден.
 - После правок нашего кода: `fork/update.ps1 -Mode rebuild`.
 - Пересборка останавливает демон, а вместе с ним задачи, которые агенты выполняют в этот момент.
+- Агент Multica запускает `update.ps1` только через `fork/update-detached.ps1` (доработка «Запуск update.ps1 из задачи агента» ниже). Напрямую из задачи агента скрипт умирает на `daemon stop`.
 
 ## Наши настройки
 
@@ -55,7 +56,25 @@
 
 ## Наши доработки
 
-Пока нет. Шаблон записи:
+### Запуск update.ps1 из задачи агента (вне демона)
+
+- Зачем: демон держит задачу агента в Job Object с `KILL_ON_JOB_CLOSE` (`server/pkg/agent/proc_windows.go`). `update.ps1` на шаге CLI делает `daemon stop`, и всё, что агент запустил сам, включая `Start-Process`, умирает вместе с задачей. Поэтому скрипт запускает Планировщик заданий Windows: родитель процесса — служба планировщика, окружение — обычное пользовательское, без `MULTICA_*` задачи.
+- Файлы: добавлены `fork/update-detached.ps1` (запуск и статус) и `fork/update-runner.ps1` (выполняется внутри задания планировщика, запускает `update.ps1` и пишет журнал). Файлы upstream и логика `update.ps1` не менялись. Журналы — `fork/logs/<время>-<режим>.log`, они не в git (`*.log` в `.gitignore`).
+- Запуск: `pwsh -NoProfile -ExecutionPolicy Bypass -File fork/update-detached.ps1 -Mode rebuild` (или `-Mode update`). Скрипт регистрирует задание `\Multica\MulticaForkUpdate` от текущего пользователя (без прав администратора, «только когда пользователь вошёл в систему», лимит 2 ч), запускает его и ждёт первой строки журнала. Сам `update.ps1` стартует через `-DelaySeconds` (по умолчанию 30 с), чтобы агент успел закончить ход. Отказ, если запуск уже идёт или работают задачи других агентов (`-Force` — обойти осознанно).
+- Агент перед запуском ставит себе пробуждение (`multica issue wakeup create`) и публикует комментарий: его задача прервётся на `daemon stop`, результат он читает в следующем запуске.
+- Результат: `fork/update-detached.ps1 -Status` — состояние задания, `LastTaskResult` (код выхода `update.ps1`; 267009 — ещё идёт) и хвост последнего журнала. В конце журнала строки `RESULT: exit=<код>` и `DAEMON-AFTER: running|not running`.
+- Как проверить:
+  1. Без пересборки: `fork/update-detached.ps1 -Mode dryrun -DelaySeconds 2`, через 10 с `fork/update-detached.ps1 -Status`. Ожидается `LastTaskResult: 0`, в журнале `name=svchost.exe`, `Daemon: running`, `RESULT: exit=0`, `DAEMON-AFTER: running`. Демон не трогается.
+  2. Полная: из задачи агента `-Mode rebuild`. Задача агента прерывается, затем в журнале `[OK] Backend /health ok.`, `Daemon: running (...)`, `RESULT: exit=0`, `DAEMON-AFTER: running`; `multica daemon status` показывает версию `fork-<короткий SHA>`.
+- Если скрипт упал после остановки демона:
+  - Как понять: в журнале `[STOP] ...` (какой шаг), `RESULT: exit=1`, `DAEMON-AFTER: not running`; `-Status` даёт `LastTaskResult: 1`; в веб-интерфейсе среда выполнения офлайн, задачи агентам не стартуют. Агенты в этот момент ничего сделать не могут — действует Николай.
+  - Раннер уже сам один раз выполнил `C:\Tools\multica\multica.exe daemon start` (строка `RECOVERY:` в журнале). Если после неё `DAEMON-AFTER: not running`, причина — в хвосте `~/.multica/daemon.log`.
+  - Если в `C:\Tools\multica` остался `multica.new.exe`, новый CLI не встал на место и установлен старый; повторить `rebuild` после устранения причины.
+  - Вернуть демон: `C:\Tools\multica\multica.exe daemon start` в терминале или claude-config-manager → «Фоновые службы» → «Multica». Проверка: `multica daemon status` → `Daemon: running`.
+  - `[STOP] Backend /health did not answer ok.` — не поднялся сервер: `wsl -d Ubuntu -u root -e docker ps`, перезапуск стека через claude-config-manager.
+  - Процессы `multica` по имени не завершать. Повторный запуск — по новому поручению.
+
+Шаблон записи:
 
 ```
 ### <Название>
