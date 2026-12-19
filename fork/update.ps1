@@ -112,9 +112,26 @@ go build -ldflags "-X main.version=fork-$commit -X main.commit=$commit -X main.b
 $goExit = $LASTEXITCODE
 Pop-Location
 if ($goExit -ne 0) { Fail 'CLI build failed; the installed CLI and daemon were left untouched.' }
-if (Test-Path $cli) { & $cli daemon stop 2>&1 | ForEach-Object { "$_" } | Out-Host }
-Move-Item -Force -LiteralPath $newCli -Destination $cli
+$daemonPid = $null
+if (Test-Path $cli) {
+  try { $daemonPid = ((& $cli daemon status --output json 2>$null | Out-String) | ConvertFrom-Json).pid } catch { }
+  & $cli daemon stop 2>&1 | ForEach-Object { "$_" } | Out-Host
+  # `daemon stop` returns before the daemon process exits, and multica.exe stays locked until it does.
+  # Wait for that exact PID; never kill it.
+  if ($daemonPid) {
+    for ($i = 0; $i -lt 60 -and (Get-Process -Id $daemonPid -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 500 }
+    if (Get-Process -Id $daemonPid -ErrorAction SilentlyContinue) { Warn "Daemon process $daemonPid is still running after 30 s." }
+    else { Ok "Daemon process $daemonPid exited." }
+  }
+}
+$moved = $false
+for ($i = 1; $i -le 10 -and -not $moved; $i++) {
+  try { Move-Item -Force -LiteralPath $newCli -Destination $cli -ErrorAction Stop; $moved = $true }
+  catch { Warn "Replacing the CLI failed (try $i/10): $($_.Exception.Message)"; Start-Sleep -Seconds 3 }
+}
 & $cli daemon start 2>&1 | ForEach-Object { "$_" } | Out-Host
+if (-not $moved) { Fail "The new CLI was not installed ($newCli is left in place); the daemon was started with the old CLI." }
+Ok "CLI replaced with fork-$commit."
 
 # ---------- 5. Health ----------
 Step 'Checking health'
@@ -130,6 +147,7 @@ Ok 'Backend /health ok.'
 $status = ((& $cli daemon status 2>&1 | ForEach-Object { "$_" }) -join "`n")
 Write-Host $status
 if ($status -notmatch 'Daemon:\s+running') { Fail 'Daemon is not running.' }
+if ($status -notmatch "Version:\s+fork-$commit\b") { Fail "The daemon does not run fork-$commit (see Version above)." }
 Ok "Done. Running fork-$commit."
 if ($merged) {
   Warn 'Go through the checklist in FORK.md, then push: git push origin main'
