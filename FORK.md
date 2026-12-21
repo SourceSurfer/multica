@@ -37,6 +37,7 @@
 | `MULTICA_DEV_VERIFICATION_CODE` | `888888` | вход без почты; сервер слушает только 127.0.0.1 |
 | `DO_NOT_TRACK` | `true` | выключает ежедневную телеметрию на telemetry.multica.ai |
 | `ANALYTICS_DISABLED` | `true` | выключает PostHog |
+| `FRONTEND_PORT` | `3010` | порт 3000 на ПК занят Grafana (статистика MCPBay) |
 
 `JWT_SECRET`, `POSTGRES_PASSWORD`, `DATABASE_URL` и `MULTICA_VCS_SECRET_KEY` сгенерированы при установке. Менять их нельзя: пропадёт доступ к базе и к зашифрованным данным. Если в `.env.example` появились новые ключи, скрипт их покажет; переносим в `.env` осознанно, телеметрию и внешние сервисы не включаем.
 
@@ -52,7 +53,8 @@
 ### Запуск
 
 - claude-config-manager → «Фоновые службы» → «Multica»: запуск и остановка Docker-стека и демона. Автозапуска с ПК нет.
-- Вход в веб (http://localhost:3000): свой email и код `888888`.
+- Вход в веб (http://localhost:3010): свой email и код `888888`. Порт 3010, а не 3000: на 3000 работает Grafana; CLI настроен на него же (`multica config set app_url http://localhost:3010`).
+- Ярлык «Multica» на рабочем столе — `C:/Tools/multica/launch.ps1`: запускает всё, что не запущено, и открывает `/login`.
 
 ## Наши доработки
 

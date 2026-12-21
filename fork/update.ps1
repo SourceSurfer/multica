@@ -78,7 +78,7 @@ if ($missing) {
   Warn 'Keys from .env.example that are not in .env (review; add on purpose, keep telemetry and external services off):'
   $missing | ForEach-Object { Write-Host "    $_" }
 } else { Ok 'No new keys in .env.example.' }
-$required = [ordered]@{ APP_ENV = 'development'; MULTICA_DEV_VERIFICATION_CODE = '888888'; DO_NOT_TRACK = 'true'; ANALYTICS_DISABLED = 'true' }
+$required = [ordered]@{ APP_ENV = 'development'; MULTICA_DEV_VERIFICATION_CODE = '888888'; DO_NOT_TRACK = 'true'; ANALYTICS_DISABLED = 'true'; FRONTEND_PORT = '3010' }
 $bad = @()
 foreach ($k in $required.Keys) { if ($dotenv[$k] -ne $required[$k]) { $bad += "$k must be '$($required[$k])' (now '$($dotenv[$k])')" } }
 foreach ($k in 'JWT_SECRET', 'MULTICA_VCS_SECRET_KEY', 'POSTGRES_PASSWORD') { if (-not $dotenv[$k]) { $bad += "$k is empty" } }
