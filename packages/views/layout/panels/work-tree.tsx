@@ -71,6 +71,7 @@ import { getProjectFoldersExtension, useProjectFolders, type ProjectFolders } fr
 import { shouldOpenRowMenu, useRowMenu } from "../../common/point-menu";
 import { CollectionRowContext } from "../collection-list/row-context";
 import { useDragClickGuard } from "../use-drag-click-guard";
+import { dispatcherIssueTemplate } from "./dispatcher-issue-template";
 import { ProjectsSectionSettings, SECTION_SETTINGS_REVEAL_CLASS } from "./sidebar-settings";
 import { PrivateProjectLock, SidebarIssueList, TreeRow, TreeToggleRow } from "./sidebar-tree";
 
@@ -759,6 +760,13 @@ function ProjectTreeItem({
     () => ({ menu: rowMenu.menu, setMenu: rowMenu.setMenu }),
     [rowMenu.menu, rowMenu.setMenu],
   );
+  // Fork: the dispatcher's project opens a prefilled issue, see FORK.md. Only
+  // the manual form can show the template, so it skips the remembered mode.
+  const openNewIssue = () => {
+    const template = dispatcherIssueTemplate(project);
+    if (template) useModalStore.getState().open("create-issue", template);
+    else openCreateIssueWithPreference({ project_id: project.id });
+  };
 
   return (
     <li
@@ -804,7 +812,7 @@ function ProjectTreeItem({
               size="icon-xs"
               className="absolute -right-2 z-10 text-muted-foreground opacity-0 transition-opacity group-focus-within/row:opacity-100 group-hover/row:opacity-100 focus-visible:opacity-100 [@media(pointer:coarse)]:opacity-100"
               onPointerDown={(event) => event.stopPropagation()}
-              onClick={() => openCreateIssueWithPreference({ project_id: project.id })}
+              onClick={openNewIssue}
             >
               <Plus />
             </IconButton>
@@ -817,7 +825,7 @@ function ProjectTreeItem({
             project={project}
             triggerHidden
             leading={
-              <DropdownMenuItem onClick={() => openCreateIssueWithPreference({ project_id: project.id })}>
+              <DropdownMenuItem onClick={openNewIssue}>
                 <Plus />
                 {t(($) => $.panels.work.new_issue_here)}
               </DropdownMenuItem>

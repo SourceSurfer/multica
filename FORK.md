@@ -80,6 +80,30 @@
   - `[STOP] Backend /health did not answer ok.` — не поднялся сервер: `wsl -d Ubuntu -u root -e docker ps`, перезапуск стека через claude-config-manager.
   - Процессы `multica` по имени не завершать. Повторный запуск — по новому поручению.
 
+### Заготовка задачи для Диспетчера продуктов (кнопка «+» у проекта Products)
+
+- Зачем: кнопка «+» («New issue in Products») и пункт меню проекта «New issue in this project» открывают уже заполненную задачу для Диспетчера. Остаётся дописать в конец заголовка путь к папке продукта. Исполнитель — руководитель проекта, статус `todo`, черновик другой задачи не затрагивается. Условие: проект называется ровно `Products` и его руководитель — агент; id в коде не зашиты, поэтому работает в любом пространстве. Если проект переименован или руководитель не агент, открывается обычная форма.
+- Файлы: добавлен `packages/views/layout/panels/dispatcher-issue-template.ts` — текст шаблона и условие, формулировки менять здесь. Изменены файлы upstream: `packages/views/layout/panels/work-tree.tsx` (импорт шаблона и `openNewIssue` в `ProjectTreeItem`, который вызывают кнопка «+» и пункт меню; при merge сохранить) и `packages/views/layout/panels/work-tree.test.tsx` (тесты «new issue in the dispatcher's Products project»).
+- Как проверить:
+  1. Тесты: `pnpm --filter @multica/views exec vitest run layout/panels/work-tree.test.tsx` — все проходят.
+  2. В вебе нажать «+» у проекта `Products`: заголовок `Подключи продукт: `, курсор в его конце, описание с шестью пунктами, проект Products, исполнитель — его руководитель. То же через меню проекта. У другого проекта форма обычная, пустая. Задачу не создавать.
+
+### Пересборка только веба без остановки демона
+
+- Зачем: `fork/update.ps1` останавливает демон и обрывает задачи агентов. Если изменён только веб (`packages/`, `apps/web`), достаточно заменить контейнер `frontend`: демон, `backend` и `postgres` продолжают работать, веб недоступен несколько секунд. Для правок сервера, CLI или обновления из upstream не подходит, там нужен `update.ps1`.
+- Файлы: нет, только команды. Выполнять в WSL из каталога репозитория (`wsl -d Ubuntu -u root --cd /mnt/c/Users/wenze/Work/Internal/Forks/multica -e bash`), всегда с двумя файлами compose:
+
+  ```bash
+  docker tag multica-web:dev multica-web:before-<задача>   # старый образ для отката
+  F="-f docker-compose.selfhost.yml -f docker-compose.selfhost.build.yml"
+  docker compose $F build frontend                          # старый веб в это время работает
+  docker compose $F up -d --no-deps --no-build --dry-run frontend   # в списке только frontend
+  docker compose $F up -d --no-deps --no-build frontend
+  ```
+
+- Откат: `docker tag multica-web:before-<задача> multica-web:dev` и повторить последнюю команду.
+- Как проверить: http://localhost:3010 отвечает; `docker ps` — у `multica-backend-1` и `multica-postgres-1` прежние ID и время запуска; `multica daemon status` — прежний PID.
+
 Шаблон записи:
 
 ```

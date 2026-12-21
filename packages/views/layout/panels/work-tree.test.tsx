@@ -20,11 +20,13 @@ import {
   useSidebarTreeStore,
   type SidebarProjectSettings,
 } from "@multica/core/issues/stores/sidebar-tree-store";
+import { useModalStore } from "@multica/core/modals";
 import type { SidebarFolder } from "@multica/core/projects/folder-tree";
 import type { Project } from "@multica/core/types";
 import { DropdownMenuItem } from "@multica/ui/components/ui/dropdown-menu";
 import { renderWithI18n } from "../../test/i18n";
 import { registerProjectFoldersExtension, type ProjectFolders } from "../../extensions";
+import { DISPATCHER_ISSUE_DESCRIPTION, DISPATCHER_ISSUE_TITLE } from "./dispatcher-issue-template";
 import { ProjectsSection } from "./work-tree";
 
 const apiMock = vi.hoisted(() => ({ putIssueViewPreference: vi.fn() }));
@@ -367,6 +369,62 @@ describe("ProjectsSection", () => {
 
     fireEvent.click(screen.getByRole("menuitem", { name: "New issue in this project" }));
     expect(openCreateIssue).toHaveBeenCalledWith({ project_id: "p2" });
+  });
+
+  // Fork: see dispatcher-issue-template.ts and FORK.md.
+  describe("new issue in the dispatcher's Products project", () => {
+    const products = (lead: Partial<Project>, title = "Products"): Project => ({ ...project("p7", title), ...lead });
+    const agentLead: Partial<Project> = { lead_type: "agent", lead_id: "agent-1" };
+    const clickAdd = (title: string) =>
+      fireEvent.click(screen.getByRole("button", { name: `New issue in ${title}` }));
+    const clickMenuItem = async (title: string) => {
+      fireEvent.contextMenu(screen.getByText(title), { clientX: 20, clientY: 40 });
+      fireEvent.click(await screen.findByRole("menuitem", { name: "New issue in this project" }));
+    };
+    const expectTemplate = () => {
+      expect(openCreateIssue).not.toHaveBeenCalled();
+      expect(useModalStore.getState().modal).toBe("create-issue");
+      expect(useModalStore.getState().data).toEqual({
+        isolated_draft: true,
+        initial_title: DISPATCHER_ISSUE_TITLE,
+        initial_description: DISPATCHER_ISSUE_DESCRIPTION,
+        project_id: "p7",
+        assignee_type: "agent",
+        assignee_id: "agent-1",
+        status: "todo",
+      });
+    };
+
+    beforeEach(() => {
+      openCreateIssue.mockClear();
+      useModalStore.getState().close();
+    });
+    afterEach(() => useModalStore.getState().close());
+
+    it("opens the prefilled manual form from the add button", () => {
+      renderSection([products(agentLead)]);
+      clickAdd("Products");
+      expectTemplate();
+      expect(DISPATCHER_ISSUE_TITLE).toBe("Подключи продукт: ");
+    });
+
+    it("opens the prefilled manual form from the row menu", async () => {
+      renderSection([products(agentLead)]);
+      await clickMenuItem("Products");
+      expectTemplate();
+    });
+
+    it.each([
+      ["Products without a lead", products({ lead_type: null, lead_id: null })],
+      ["Products led by a member", products({ lead_type: "member", lead_id: "u1" })],
+      ["another project led by an agent", products(agentLead, "Helm")],
+    ])("opens the usual form for %s", async (_case, row) => {
+      renderSection([row]);
+      clickAdd(row.title);
+      await clickMenuItem(row.title);
+      expect(openCreateIssue.mock.calls).toEqual([[{ project_id: "p7" }], [{ project_id: "p7" }]]);
+      expect(useModalStore.getState().modal).toBeNull();
+    });
   });
 
   it("lists issues outside every project under No project, which only expands", () => {
